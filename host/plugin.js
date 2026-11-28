@@ -14,6 +14,7 @@ const DATAWIN_RE = /(^|\/)data\.win$/i;
 // `FORM` is the generic IFF magic; `FORM` whose first chunk is `GEN8` is only GameMaker's.
 const FORM = 0x464f_524d;
 const GEN8 = 0x4745_4e38;
+const CODE = 0x434f_4445;
 const HEADER_BYTES = 12;
 
 const DIALOG_BUFFER_BYTES = 64 * 1024;
@@ -41,6 +42,21 @@ async function readHeader(file) {
   return { isForm, isGameMaker: isForm && view.getUint32(8, false) === GEN8 };
 }
 
+/** Whether a GameMaker `data.win` is a YYC build's: its CODE chunk is there but empty, the code
+ *  having been compiled into the runner, which this engine cannot run. */
+async function isYyc(file) {
+  if (!file.readRange) return false; // a whole read of a large data.win is not worth this answer
+  for (let at = 8; at + 8 <= file.size; ) {
+    const bytes = await file.readRange(at, at + 8);
+    if (bytes.byteLength < 8) return false;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, 8);
+    const size = view.getUint32(4, true);
+    if (view.getUint32(0, false) === CODE) return size === 0;
+    at += 8 + size;
+  }
+  return false;
+}
+
 export default {
   id: "opengm",
   apiVersion: API_VERSION,
@@ -55,13 +71,14 @@ export default {
 
   /**
    * Decided by reading the container: a `data.win` that is `FORM` + `GEN8` is "exact", a `FORM` of
-   * something else "probable", and anything else is declined rather than failed at load.
+   * something else "probable", and anything else, a YYC build's included, is declined rather than
+   * failed at load.
    */
   async accepts(files) {
     let fallback = null;
     for (const file of files.files.filter((file) => DATAWIN_RE.test(file.path))) {
       const { isForm, isGameMaker } = await readHeader(file);
-      if (isGameMaker) return { confidence: "exact", entry: file.path };
+      if (isGameMaker) return (await isYyc(file)) ? null : { confidence: "exact", entry: file.path };
       if (isForm && fallback === null) fallback = { confidence: "probable", entry: file.path };
     }
     return fallback;
