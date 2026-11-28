@@ -48,7 +48,21 @@ public static partial class GL
         => TextureParameterInternal(texture, pname.ToString(), param);
 
     [JSImport("bindTextureUnit", Module)]
-    public static partial void BindTextureUnit(int unit, int texture);
+    private static partial void BindTextureUnitInternal(int unit, int texture);
+
+    public static unsafe void BindTextureUnit(int unit, int texture)
+    {
+        // Every sprite rebinds its page; skipping the rebind is what lets consecutive sprites queue.
+        if (unit == 0 && _queue != null && _queue[1] == texture)
+        {
+            return;
+        }
+        BindTextureUnitInternal(unit, texture);
+        if (unit == 0 && _queue != null)
+        {
+            _queue[1] = texture;
+        }
+    }
 
     [JSImport("bindTexture", Module)]
     private static partial void BindTextureInternal(int texture);
@@ -111,6 +125,57 @@ public static partial class GL
             var bytes = new ReadOnlySpan<byte>(ptr, size).ToArray();
             BufferDataBytes(bytes);
         }
+    }
+
+    // ---- queued triangles ----
+    // Each draw used to cross into JS twice (upload + draw), ~450 sprites a frame. Triangle draws
+    // are now appended to _queue in wasm memory without crossing at all. webgl2-gate.js draws the
+    // queue before it forwards ANY call from here, so the queue always goes out under exactly the
+    // GL state it was queued in: nothing can change that state without crossing first. The gate
+    // also resets _queue[1], the cached unit-0 texture, on every call, so a skipped rebind is
+    // only ever skipped when nothing has crossed since the binding it relies on.
+    // Layout: [0] queued vertex count, [1] texture bound to unit 0 or -1, then the vertices.
+
+    private const int QueueVertices = 1 << 15; // ~1.2 MB; a busy frame queues a few thousand
+    private static unsafe int* _queue;
+
+    [JSImport("setTriangleQueue", Module)]
+    private static partial void SetTriangleQueue(int address, int stride);
+
+    [JSImport("armTriangleFlush", Module)]
+    private static partial void ArmTriangleFlush();
+
+    [JSImport("flushTriangles", Module)]
+    private static partial void FlushTriangles();
+
+    /// <summary>Queues a triangle list/strip/fan draw; false (nothing queued) for any other kind.</summary>
+    public static unsafe bool QueueTriangles(PrimitiveType mode, ReadOnlySpan<OpenGM.GraphicsManager.Vertex> vertices)
+    {
+        var length = OpenGM.GraphicsManager.TriangleListLength(mode, vertices.Length);
+        if (length < 0 || length > QueueVertices)
+        {
+            return false;
+        }
+        if (_queue == null)
+        {
+            _queue = (int*)NativeMemory.Alloc((nuint)(8 + (QueueVertices * sizeof(OpenGM.GraphicsManager.Vertex))));
+            _queue[0] = 0;
+            _queue[1] = -1;
+            SetTriangleQueue((int)_queue, sizeof(OpenGM.GraphicsManager.Vertex));
+        }
+        if (_queue[0] + length > QueueVertices)
+        {
+            FlushTriangles();
+        }
+        if (_queue[0] == 0)
+        {
+            // The last draws of a frame have nothing after them to flush them.
+            ArmTriangleFlush();
+        }
+        var queued = new Span<OpenGM.GraphicsManager.Vertex>(_queue + 2, QueueVertices);
+        OpenGM.GraphicsManager.WriteTriangleList(mode, vertices, queued.Slice(_queue[0], length));
+        _queue[0] += length;
+        return true;
     }
 
     // PrimitiveType's values are declared to match the real WebGL/GL enum constants (0x0000-0x0006

@@ -1,7 +1,7 @@
 // Backs OpenTKShim/GL.cs's [JSImport] calls with a real WebGL2RenderingContext. OpenGM's own
 // rendering code (CustomWindow.cs, SurfaceManager.cs, PageManager.cs, ShaderManager.cs,
 // GraphicsManager.cs) never changes to know about this file -- it's compiled unmodified against
-// GL.cs, which is the only thing that talks to this module.
+// GL.cs, which reaches this module only through webgl2-gate.js.
 //
 // GL object handles (textures/buffers/framebuffers/programs/shaders/vaos/uniform locations) are
 // all plain WebGL JS objects, but GL.cs needs plain ints to pass around (that's the type OpenGM's
@@ -167,6 +167,12 @@ export function enableVertexAttribArray(index) {
 
 export function bufferDataBytes(data) {
     gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(data), gl.STREAM_DRAW);
+}
+
+// The queue GL.cs fills in wasm memory, drawn by webgl2-gate.js: `vertices` is a view of it.
+export function drawTriangles(vertices, count) {
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STREAM_DRAW);
+    gl.drawArrays(gl.TRIANGLES, 0, count);
 }
 
 export function drawArrays(mode, first, count) {

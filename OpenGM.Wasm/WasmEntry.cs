@@ -48,7 +48,7 @@ public static partial class WasmEntry
     // one of these files changes forces every browser to treat it as a brand new URL, bypassing
     // both the normal HTTP cache and the JS engine's own per-specifier ES module registry cache --
     // no reliance on the tester remembering to hard-refresh or clear Cache Storage.
-    private const string AssetVersion = "?v=9";
+    private const string AssetVersion = "?v=10";
 
     private static async Task EnsureModulesImportedAsync()
     {
@@ -60,7 +60,7 @@ public static partial class WasmEntry
         // Must be imported before Entry.LoadGame runs -- it calls GraphicsManager.Init() and
         // ShaderManager.CompileShaders() internally, both of which touch GL.* (OpenTKShim/GL.cs),
         // which is backed by this module.
-        await JSHost.ImportAsync("webgl2", "../webgl2.js" + AssetVersion);
+        await JSHost.ImportAsync("webgl2", "../webgl2-gate.js" + AssetVersion);
         // Backs OpenTKShim/BrowserInput.cs -- real keyboard/mouse state read from
         // InputHandler.UpdateKeyboardState/UpdateMouseState inside RenderFrame below.
         await JSHost.ImportAsync("input", "../input.js" + AssetVersion);
