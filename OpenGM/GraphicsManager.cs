@@ -275,6 +275,40 @@ public static class GraphicsManager
     };
 
     /// <summary>
+    /// How many vertices <see cref="WriteTriangleList"/> turns <paramref name="count"/> vertices of
+    /// <paramref name="mode"/> into, or -1 if the mode isn't made of triangles.
+    /// </summary>
+    public static int TriangleListLength(PrimitiveType mode, int count) => mode switch
+    {
+        PrimitiveType.Triangles => count / 3 * 3, // GL ignores a trailing partial triangle
+        PrimitiveType.TriangleStrip or PrimitiveType.TriangleFan => Math.Max(count - 2, 0) * 3,
+        _ => -1,
+    };
+
+    /// <summary>
+    /// Writes the triangles of a triangle list, strip or fan as a plain triangle list, so draws of
+    /// different kinds can go out as one. Keeps GL's winding (odd strip triangles are i+1, i, i+2)
+    /// and its provoking vertex (last), so culling and flat varyings come out the same.
+    /// </summary>
+    public static void WriteTriangleList(PrimitiveType mode, ReadOnlySpan<Vertex> src, Span<Vertex> dst)
+    {
+        var length = TriangleListLength(mode, src.Length);
+        if (mode == PrimitiveType.Triangles)
+        {
+            src[..length].CopyTo(dst);
+            return;
+        }
+
+        for (int i = 0, o = 0; o < length; i++, o += 3)
+        {
+            var odd = mode == PrimitiveType.TriangleStrip && (i & 1) == 1;
+            dst[o] = mode == PrimitiveType.TriangleFan ? src[0] : src[odd ? i + 1 : i];
+            dst[o + 1] = mode == PrimitiveType.TriangleFan ? src[i + 1] : src[odd ? i : i + 1];
+            dst[o + 2] = src[i + 2];
+        }
+    }
+
+    /// <summary>
     /// draw some vertices
     /// </summary>
     /// <param name="cull">
@@ -294,11 +328,14 @@ public static class GraphicsManager
             return;
         }
 
-        // Every draw call here is its own GL.BufferData + GL.DrawArrays pair (no batching) --
-        // under browser-wasm each GL.* call is a [JSImport] crossing into JS/WebGL2, which costs
-        // meaningfully more than a native GL call. A game issuing many small draw calls per frame
-        // (e.g. one per sprite/tile, no batching) can be fine natively but slow specifically in
-        // the browser build purely from interop overhead.
+#if BROWSER
+        // Triangles are queued rather than drawn; see GL.QueueTriangles for why that is always safe.
+        if (GL.QueueTriangles(primitiveType, vertices))
+        {
+            return;
+        }
+#endif
+
         GL.BufferData(BufferTarget.ArrayBuffer, vertices.Length * Unsafe.SizeOf<Vertex>(), ref vertices.GetPinnableReference(), BufferUsageHint.StreamDraw);
         GL.DrawArrays(primitiveType, 0, vertices.Length);
     }
