@@ -185,4 +185,20 @@ public class CollisionInheritanceTests
 
         CollectionAssert.AreEqual(new[] { "bullet-hit-wallchild" }, _fired);
     }
+
+    [TestMethod]
+    public void FindByAssetIdReturnsLiveDescendantsInInstanceIdOrder()
+    {
+        // Interleaved across the parent's and child's lists, so the result is out of order until sorted.
+        var child1 = Spawn(_wallChild, 0, 0);
+        var parent2 = Spawn(_wall, 0, 0);
+        var child3 = Spawn(_wallChild, 0, 0);
+        var marked = Spawn(_wall, 0, 0);
+        var destroyed = Spawn(_wallChild, 0, 0);
+        marked.Marked = true;
+        destroyed.Destroyed = true;
+
+        CollectionAssert.AreEqual(new[] { child1, parent2, child3 }, InstanceManager.FindByAssetId(WallId));
+        CollectionAssert.AreEqual(new[] { child1, child3 }, InstanceManager.FindByAssetId(WallChildId));
+    }
 }
