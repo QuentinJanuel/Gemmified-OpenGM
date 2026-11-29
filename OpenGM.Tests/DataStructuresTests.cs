@@ -167,10 +167,10 @@ public class DataStructuresTests
             var contents = FileFunctions.file_text_read_string([handle]).Conv<string>();
             FileFunctions.file_text_close([handle]);
 
-            Assert.AreEqual(40, contents.Length - contents[40..].Length,
-                "the payload should start after a 40-character prefix");
+            // The Windows runner's prefix: it rejects a file carrying any other.
+            StringAssert.StartsWith(contents, DataStructuresFunctions.SecureSaveDefaultPrefix);
 
-            var json = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(contents[40..]));
+            var json = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(contents[80..]));
 
             Assert.IsTrue(json.StartsWith('{'), $"payload should be JSON, got {json}");
             Assert.IsTrue(json.Contains("\"death\""), $"payload should hold the map's keys, got {json}");
@@ -208,6 +208,38 @@ public class DataStructuresTests
             // ...and the edit really did get written, not just the prefix preserved.
             var reloaded = DataStructuresFunctions.ds_map_secure_load([path]).Conv<int>();
             Assert.AreEqual(2, DataStructuresFunctions.ds_map_find_value([reloaded, "death"]).Conv<int>());
+        }
+        finally
+        {
+            FileFunctions.file_delete([path]);
+        }
+    }
+
+    [TestMethod]
+    public void AnOldHtml5PrefixedSaveLoadsAndIsRewrittenWithTheWindowsPrefix()
+    {
+        // This engine used to write the HTML5 runner's prefix on new files, which the Windows runner
+        // rejects. Those saves must keep loading, and their next save must be one it accepts.
+        const string path = @"Data\opengm_test_html5";
+
+        var payload = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("""{ "death": 3.000000 }"""));
+        WriteRawFile(path, DataStructuresFunctions.SecureSaveHtml5Prefix + payload);
+
+        try
+        {
+            var loaded = DataStructuresFunctions.ds_map_secure_load([path]).Conv<int>();
+            Assert.AreEqual(3, DataStructuresFunctions.ds_map_find_value([loaded, "death"]).Conv<int>());
+
+            DataStructuresFunctions.ds_map_secure_save([loaded, path]);
+
+            var handle = FileFunctions.file_text_open_read([path]).Conv<int>();
+            var contents = FileFunctions.file_text_read_string([handle]).Conv<string>();
+            FileFunctions.file_text_close([handle]);
+
+            StringAssert.StartsWith(contents, DataStructuresFunctions.SecureSaveDefaultPrefix);
+
+            var reloaded = DataStructuresFunctions.ds_map_secure_load([path]).Conv<int>();
+            Assert.AreEqual(3, DataStructuresFunctions.ds_map_find_value([reloaded, "death"]).Conv<int>());
         }
         finally
         {
