@@ -562,7 +562,13 @@ public static class FileFunctions
         return true;
     }
 
-    // directory_create
+    [GMLFunction("directory_create")]
+    public static object? directory_create(object?[] args)
+    {
+        GMFileSystemExtension.CreateSaveDirectory(args[0].Conv<string>());
+        return null;
+    }
+
     // directory_destroy
 
     [GMLFunction("file_find_first", GMLFunctionFlags.Stub)]

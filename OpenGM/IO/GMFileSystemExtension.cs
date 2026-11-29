@@ -567,6 +567,21 @@ public static class GMFileSystemExtension
         return 1d;
     }
 
+    // internal: also GML's own directory_create (FileFunctions.cs), which creates in the save area
+    // like every other write. Null means the save-path rules refused the path.
+    internal static void CreateSaveDirectory(string path)
+    {
+        if (SaveResolve(path) is not { } resolved)
+        {
+            return;
+        }
+#if BROWSER
+        BrowserFileSystem.CreateDirectory(resolved);
+#else
+        Directory.CreateDirectory(resolved);
+#endif
+    }
+
     private static object? FS_directory_delete(object?[] args)
     {
         var path = Resolve(args[0].Conv<string>());

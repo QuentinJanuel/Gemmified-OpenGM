@@ -1173,7 +1173,7 @@ namespace OpenGM.VirtualMachine.BuiltInFunctions
             return order;
         }
 
-        // A secure save is real GameMaker's own format -- a 40-character "encrypted UDID" followed
+        // A secure save is real GameMaker's own format -- a hex "encrypted UDID" followed
         // by base64(json_encode(map)) -- so saves transfer both ways with a real install. Only the
         // payload is portable: the prefix is a per-machine/per-runner identifier (a double SHA1 of
         // a reversed device id) that exists to bind a save to the machine that wrote it.
@@ -1181,15 +1181,22 @@ namespace OpenGM.VirtualMachine.BuiltInFunctions
         // Loading therefore never checks the prefix, which is what lets a save copied in from a real
         // GameMaker install load here. Saving writes back whatever prefix that file was last loaded
         // with, so a save that came from an install keeps that install's identifier and still passes
-        // its check when it goes back; only files first created here fall back to the constant.
+        // its check when it goes back; only files first created here get the default below.
 
         /// <summary>
-        /// The prefix the HTML5 runner writes: sha1(sha1("000001023793500225082")), the double SHA1
-        /// of its hardcoded device identifier reversed. Used only for saves first created here --
-        /// the desktop runners derive theirs differently, which is the whole reason loading ignores
-        /// the prefix instead of verifying it.
+        /// The prefix a real GMS 1.4 Windows runner writes under gm-recomp, which runs that runner
+        /// on a fixed emulated machine: 80 characters, the same in every run and every file. That
+        /// runner rejects any other prefix, so this is what saves first created here carry.
         /// </summary>
-        private const string SecureSaveDefaultPrefix = "6496af6d018f7edd220d024fc6ca533a8eaf848b";
+        internal const string SecureSaveDefaultPrefix =
+            "a7ce26f71e9777fc1fced8923b62b029a171960f4a9dcb8bcbdc54741c77fe2645e97e73511b0f37";
+
+        /// <summary>
+        /// The HTML5 runner's prefix, which this engine wrote on new files until it switched to
+        /// <see cref="SecureSaveDefaultPrefix"/>. Such a file still loads, and is written back with
+        /// the default, so it becomes readable by the Windows runner on its next save.
+        /// </summary>
+        internal const string SecureSaveHtml5Prefix = "6496af6d018f7edd220d024fc6ca533a8eaf848b";
 
         /// <summary>
         /// Prefix each save file was last loaded with, keyed like the persisted store.
@@ -1214,6 +1221,10 @@ namespace OpenGM.VirtualMachine.BuiltInFunctions
             }
 
             var prefix = _secureSavePrefixes.GetValueOrDefault(name, SecureSaveDefaultPrefix);
+            if (prefix == SecureSaveHtml5Prefix)
+            {
+                prefix = SecureSaveDefaultPrefix;
+            }
 
             // Goes through the same basename-keyed persisted store as file_text_*/file_bin_* (real
             // files on native, localStorage on browser-wasm), so a game can file_exists/file_delete
@@ -1289,11 +1300,15 @@ namespace OpenGM.VirtualMachine.BuiltInFunctions
 
         private static IEnumerable<int> SecurePayloadOffsets(string text)
         {
-            // Every runner seen so far writes a 40-character SHA1 prefix, so try that first.
-            const int sha1Length = 40;
-            if (text.Length > sha1Length)
+            // The HTML5 runner's prefix is 40 characters and the Windows runner's 80, so try those
+            // first.
+            int[] known = [SecureSaveHtml5Prefix.Length, SecureSaveDefaultPrefix.Length];
+            foreach (var length in known)
             {
-                yield return sha1Length;
+                if (text.Length > length)
+                {
+                    yield return length;
+                }
             }
 
             // Otherwise go looking, in case some runner's identifier is a different length. The
@@ -1301,7 +1316,7 @@ namespace OpenGM.VirtualMachine.BuiltInFunctions
             // '{' as 'e', so anywhere else is not worth trying to decode.
             for (var i = 0; i < text.Length; i++)
             {
-                if (i != sha1Length && text[i] == 'e')
+                if (!known.Contains(i) && text[i] == 'e')
                 {
                     yield return i;
                 }
